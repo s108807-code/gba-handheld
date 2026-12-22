@@ -249,3 +249,8 @@ body.flip:not(.immersive) .face>.shoulders .shoulder{color:#fff;text-shadow:0 1p
 .warnbar{display:flex;gap:10px;align-items:center;max-width:560px;margin:0 auto 12px;padding:10px 12px;border-radius:12px;background:#ffd166;color:#2b1d00;font-size:13px;line-height:1.5}
 .warnbar .btn{flex:none;background:#2b1d00;color:#fff;border:0}
 body.immersive .warnbar{display:none}
+
+/* 防止玩的時候頁面捲動 */
+.controls,.shoulders{touch-action:none}
+html,body{overscroll-behavior-y:none}
+html:has(body.immersive),body.immersive{overflow:hidden}

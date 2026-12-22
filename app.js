@@ -722,6 +722,11 @@ document.querySelectorAll('[data-btn]').forEach(el => bindButton(el, el.dataset.
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.addEventListener(t, end));
 })();
 
+// 防止玩的時候頁面跟著手指捲動：按鍵區一律鎖住；遊戲進行中整台主機都鎖住（卡帶櫃仍可捲動）
+const noScroll = e => { if (e.cancelable && (cur || immersive() || e.target.closest('.controls,.shoulders'))) e.preventDefault(); };
+document.querySelector('.shell').addEventListener('touchmove', noScroll, { passive: false });
+document.querySelectorAll('.controls,.shoulders').forEach(el => el.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false }));
+
 const typing = e => { const t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable); };
 window.addEventListener('keydown', e => {
   resumeAudio();
