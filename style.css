@@ -270,3 +270,10 @@ html:has(body.immersive),body.immersive{overflow:hidden}
   body.immersive .bezel{padding:3px;border-radius:6px}
   body.immersive .shoulder{width:100px;margin-left:0!important;margin-right:0!important}
 }
+@media (orientation:portrait){
+  /* 直式全螢幕：多的空白平均分到上方與按鍵之間，畫面和 L／R 一起往下移 */
+  body.immersive .face{display:contents}
+  body.immersive .shoulders{margin-top:auto}
+  body.immersive .shoulder{border-radius:14px;height:38px}
+  body.immersive .bezel{margin-top:10px}
+}

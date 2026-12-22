@@ -183,11 +183,18 @@ function applyTheme() {
   document.body.classList.toggle('flip', S.layout === 'flip');
   document.body.classList.toggle('metal', ['metalblue', 'silver'].includes(S.shell));
   placeShoulders();
-  st.setProperty('--cs', String(S.ctlSize / 100));
+  fitControls();
   st.setProperty('--co', String(S.ctlOpacity / 100));
   const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.setAttribute('content', bg.vars['--bg']);
 }
 let shellImageUrl = null;
+// 觸控鍵大小：依設定放大，但不超過實際寬度（十字鍵 138 + AB 150）
+function fitControls() {
+  const box = document.querySelector('.controls'); let k = S.ctlSize / 100;
+  if (box && box.clientWidth) { const cs = getComputedStyle(box); k = Math.min(k, (box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 8) / 288); }
+  document.documentElement.style.setProperty('--cs', String(Math.max(0.6, k)));
+}
+window.addEventListener('resize', fitControls);
 // 翻蓋版型：把 L/R 移到上蓋與下半部之間的轉軸上；其他情況放回原位
 function placeShoulders() {
   const sh = document.querySelector('.shoulders'), face = document.querySelector('.face'), bezel = document.querySelector('.bezel');
@@ -196,7 +203,7 @@ function placeShoulders() {
   if (flip && sh.parentNode !== face) bezel.after(sh);
   else if (!flip && sh.parentNode === face) face.before(sh);
 }
-new MutationObserver(placeShoulders).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+new MutationObserver(() => { placeShoulders(); fitControls(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 async function loadBgImage() {
   try { const blob = await DB.get('roms', '__bg'); if (blob) { if (bgImageUrl) URL.revokeObjectURL(bgImageUrl); bgImageUrl = URL.createObjectURL(new Blob([blob], { type: 'image/jpeg' })); } } catch (e) {}
   try { const blob = await DB.get('roms', '__shell'); if (blob) { if (shellImageUrl) URL.revokeObjectURL(shellImageUrl); shellImageUrl = URL.createObjectURL(new Blob([blob], { type: 'image/jpeg' })); } } catch (e) {}
