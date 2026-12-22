@@ -416,6 +416,7 @@ async function askResume(meta, rec) {
   });
 }
 
+function hasWebGL() { try { const c = document.createElement('canvas'), g = c.getContext('webgl2') || c.getContext('webgl'); if (!g) return false; const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return true; } catch (e) { return false; } }
 async function play(id, opts = {}) {
   if (busy) return; busy = true;
   const meta = carts.find(c => c.id === id);
@@ -429,6 +430,7 @@ async function play(id, opts = {}) {
       else if (S.startMode === 'save') resume = false;
       else { resume = await askResume(meta, autoRec); if (resume === null) { busy = false; return; } }
     }
+    if (!hasWebGL()) throw new Error('這個瀏覽器沒有開啟 3D 繪圖（WebGL）。請更新瀏覽器，或到瀏覽器設定開啟「圖形／硬體加速」再試');
     await stop();
     setLoading(true, '載入中…');
     let rom;
