@@ -1,0 +1,203 @@
+/* 磚塊彈珠 (BRICK BOUNCE) - 原創 GBA 範例小遊戲, 自由使用 */
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef signed int s32;
+#define REG16(a) (*(volatile u16*)(a))
+#define DISPCNT REG16(0x04000000)
+#define VCOUNT REG16(0x04000006)
+#define KEYINPUT REG16(0x04000130)
+#define VRAM ((volatile u16*)0x06000000)
+#define SRAM ((volatile u8*)0x0E000000)
+#define KEY_A 1
+#define KEY_B 2
+#define KEY_SELECT 4
+#define KEY_START 8
+#define KEY_RIGHT 16
+#define KEY_LEFT 32
+#define KEY_L 512
+#define KEY_R 256
+#define RGB(r,g,b) ((u16)((r)|((g)<<5)|((b)<<10)))
+
+__attribute__((used)) const char sram_tag[] = "SRAM_V113";
+
+void *memset(void *d, int c, unsigned n){ volatile u8 *p=(volatile u8*)d; while(n--) *p++=(u8)c; return d; }
+void *memcpy(void *d, const void *s, unsigned n){ volatile u8 *p=(volatile u8*)d; const u8 *q=(const u8*)s; while(n--) *p++=*q++; return d; }
+
+static void rect(int x,int y,int w,int h,u16 c){
+  if(x<0){w+=x;x=0;} if(y<0){h+=y;y=0;} if(x+w>240)w=240-x; if(y+h>160)h=160-y;
+  for(int j=0;j<h;j++){ volatile u16 *p=VRAM+(y+j)*240+x; for(int i=0;i<w;i++) p[i]=c; }
+}
+
+/* 3x5 字型, 每列 3 bit */
+static const u16 digits[10]={0x7B6F,0x2C97,0x62A7,0x628E,0x5BC9,0x798E,0x39EF,0x7292,0x7BEF,0x7BCE};
+static u16 glyph(char ch){
+  switch(ch){
+    case 'A':return 0x2BED;
+    case 'B':return 0x6BAE;
+    case 'C':return 0x3923;
+    case 'D':return 0x6B6E;
+    case 'E':return 0x79A7;
+    case 'F':return 0x79A4;
+    case 'G':return 0x396B;
+    case 'H':return 0x5BED;
+    case 'I':return 0x7497;
+    case 'J':return 0x126A;
+    case 'K':return 0x5BAD;
+    case 'L':return 0x4927;
+    case 'M':return 0x5FED;
+    case 'N':return 0x6B6D;
+    case 'O':return 0x2B6A;
+    case 'P':return 0x6BA4;
+    case 'Q':return 0x2B7B;
+    case 'R':return 0x6BAD;
+    case 'S':return 0x388E;
+    case 'T':return 0x7492;
+    case 'U':return 0x5B6F;
+    case 'V':return 0x5B6A;
+    case 'W':return 0x5BFD;
+    case 'X':return 0x5AAD;
+    case 'Y':return 0x5A92;
+    case 'Z':return 0x72A7;
+  }
+  if(ch>='0'&&ch<='9') return digits[ch-'0'];
+  return 0;
+}
+static void drawch(int x,int y,char ch,int s,u16 c){
+  u16 g=glyph(ch);
+  for(int r=0;r<5;r++) for(int q=0;q<3;q++)
+    if(g&(1<<(14-(r*3+q)))) rect(x+q*s,y+r*s,s,s,c);
+}
+static void text(int x,int y,const char*t,int s,u16 c){ while(*t){ drawch(x,y,*t,s,c); x+=4*s; t++; } }
+static void number(int x,int y,int n,int s,u16 c,u16 bg){
+  char b[6]; int len=0; if(n>9999)n=9999;
+  int d[4]={0,0,0,0};
+  while(n>=1000){n-=1000;d[0]++;} while(n>=100){n-=100;d[1]++;} while(n>=10){n-=10;d[2]++;} d[3]=n;
+  rect(x,y,4*4*s,5*s,bg);
+  for(int i=0;i<4;i++){ b[i]='0'+d[i]; drawch(x+i*4*s,y,b[i],s,c);} (void)len;
+}
+
+static void vsync(void){ while(VCOUNT>=160){} while(VCOUNT<160){} }
+
+/* 聲音: PSG 通道1 */
+static void sound_init(void){ REG16(0x04000084)=0x80; REG16(0x04000080)=0x7777; REG16(0x04000082)=2; }
+static void beep(int freqreg){ REG16(0x04000060)=0; REG16(0x04000062)=0xF280; REG16(0x04000064)=0x8000|(freqreg&0x7FF); }
+
+static u32 rng=12345;
+static u32 rnd(void){ rng=rng*1664525u+1013904223u; return rng>>16; }
+
+#define COLS 10
+#define ROWS 5
+#define BY0 28
+static u8 bricks[ROWS][COLS];
+static const u16 rowcol[ROWS]={RGB(31,6,6),RGB(31,18,4),RGB(30,28,4),RGB(6,26,8),RGB(8,16,31)};
+static int remaining, score, best, lives;
+
+static int load_best(void){ if(SRAM[0]=='B'&&SRAM[1]=='K') return SRAM[2]|(SRAM[3]<<8); return 0; }
+static void save_best(int v){ SRAM[0]='B';SRAM[1]='K';SRAM[2]=v&255;SRAM[3]=(v>>8)&255; }
+
+static void draw_brick(int r,int c){
+  u16 col=bricks[r][c]?rowcol[r]:0;
+  rect(c*24,BY0+r*8,24,8,0);
+  if(bricks[r][c]) rect(c*24+1,BY0+r*8+1,22,6,col);
+}
+static void draw_hud(void){
+  rect(0,0,240,22,0);
+  text(4,4,"SCORE",2,RGB(31,31,31)); number(48,4,score,2,RGB(31,31,12),0);
+  text(124,4,"BEST",2,RGB(20,26,31)); number(160,4,best,2,RGB(20,26,31),0);
+  for(int i=0;i<lives;i++) rect(222-i*8,15,6,4,RGB(31,10,10));
+  rect(0,21,240,1,RGB(10,10,14));
+}
+static void new_level(void){
+  for(int r=0;r<ROWS;r++) for(int c=0;c<COLS;c++) bricks[r][c]=1;
+  remaining=ROWS*COLS;
+  rect(0,0,240,160,0); draw_hud();
+  for(int r=0;r<ROWS;r++) for(int c=0;c<COLS;c++) draw_brick(r,c);
+}
+static void center_text(int y,const char*t,int s,u16 c){ int n=0; while(t[n])n++; text((240-n*4*s+s)/2,y,t,s,c); }
+static int keys(void){ return (~KEYINPUT)&0x3FF; }
+static void wait_release(void){ while(keys()) vsync(); }
+static void wait_press(int mask){ for(;;){ vsync(); rnd(); if(keys()&mask) break; } wait_release(); }
+
+int main(void){
+  DISPCNT=0x0403; sound_init();
+  best=load_best();
+  for(;;){
+    rect(0,0,240,160,0);
+    center_text(40,"BRICK",4,RGB(31,18,4));
+    center_text(64,"BOUNCE",4,RGB(8,16,31));
+    center_text(104,"PRESS A",2,RGB(31,31,31));
+    text(84,122,"BEST",2,RGB(20,26,31)); number(124,122,best,2,RGB(20,26,31),0);
+    wait_press(KEY_A|KEY_START);
+    score=0; lives=3; new_level();
+    int px=104, attached=1, paused=0;
+    int bx=0,by=0,vx=0,vy=0; /* 8.8 */
+    int speed=0x180; int over=0;
+    bx=(px+14)<<8; by=(143)<<8;
+    rect(px,148,32,4,RGB(28,28,31));
+    while(!over){
+      vsync();
+      int k=keys();
+      static int prevstart=0;
+      if((k&KEY_START)&&!prevstart){ paused=!paused; if(paused) center_text(90,"PAUSE",3,RGB(31,31,31)); else rect(40,86,160,24,0); }
+      prevstart=k&KEY_START;
+      if(paused) continue;
+      int sp=(k&(KEY_L|KEY_R))?6:3, opx=px;
+      if(k&KEY_LEFT)px-=sp; if(k&KEY_RIGHT)px+=sp;
+      if(px<0)px=0; if(px>208)px=208;
+      if(px!=opx){ rect(opx,148,32,4,0); rect(px,148,32,4,RGB(28,28,31)); }
+      /* erase ball */
+      rect(bx>>8,by>>8,4,4,0);
+      if(attached){
+        bx=(px+14)<<8; by=143<<8;
+        if(k&(KEY_A|KEY_B)){ attached=0; vy=-speed; vx=(int)(rnd()&0x7F)-0x40+((k&KEY_LEFT)?-0x80:(k&KEY_RIGHT)?0x80:0); beep(1750); }
+      } else {
+        int nx=bx+vx, ny=by+vy;
+        if(nx<0){nx=0;vx=-vx;beep(1500);} if(nx>(236<<8)){nx=236<<8;vx=-vx;beep(1500);}
+        if(ny<(22<<8)){ny=22<<8;vy=-vy;beep(1500);}
+        /* 磚塊 (x 軸) */
+        int cx=(nx>>8)+2, cy=(by>>8)+2;
+        for(int pass=0;pass<2;pass++){
+          int tx=(pass==0)?cx:((bx>>8)+2), ty=(pass==0)?cy:((ny>>8)+2);
+          if(pass==0){ tx=cx; ty=(by>>8)+2; } else { tx=(nx>>8)+2; ty=(ny>>8)+2; }
+          if(ty>=BY0&&ty<BY0+ROWS*8){
+            int r=(ty-BY0)>>3, c=(tx*2731)>>16;
+            if(c>=0&&c<COLS&&bricks[r][c]){
+              bricks[r][c]=0; remaining--; draw_brick(r,c);
+              score+=(ROWS-r)*10; draw_hud();
+              if(pass==0) vx=-vx; else vy=-vy;
+              if(pass==0) nx=bx; else ny=by;
+              beep(1900+r*20);
+              if((remaining&7)==0 && speed<0x300) speed+=0x30;
+              break;
+            }
+          }
+        }
+        bx=nx; by=ny;
+        /* 擋板 */
+        int bxp=bx>>8, byp=by>>8;
+        if(vy>0 && byp+4>=148 && byp<=152 && bxp+4>=px && bxp<=px+32){
+          int off=(bxp+2)-(px+16);
+          vx=off*26; vy=-speed; by=(148-4)<<8; beep(1700);
+        }
+        if(byp>=160){
+          lives--; draw_hud();
+          if(lives==0){ over=1; }
+          else { attached=1; vx=vy=0; beep(300); }
+        }
+      }
+      if(!over) rect(bx>>8,by>>8,4,4,RGB(31,31,31));
+      if(remaining==0){
+        center_text(80,"YOU WIN",3,RGB(31,31,12));
+        if(score>best){best=score;save_best(best);} 
+        for(int i=0;i<90;i++)vsync();
+        over=2;
+      }
+    }
+    if(over==1){
+      rect(0,50,240,60,0);
+      center_text(60,"GAME OVER",3,RGB(31,8,8));
+      if(score>best){best=score;save_best(best); center_text(92,"NEW BEST",2,RGB(31,31,12));}
+      for(int i=0;i<60;i++)vsync();
+      wait_press(KEY_A|KEY_START);
+    }
+  }
+  return 0;
+}

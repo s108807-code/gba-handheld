@@ -1,0 +1,10 @@
+# 絕對不要把遊戲或存檔放上來
+*.gba
+*.gb
+*.gbc
+*.sav
+*.srm
+*.ups
+*.ips
+*.bps
+*.zip

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>player</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{display:block;width:100%;height:100%;outline:none;image-rendering:pixelated}
+</style>
+</head>
+<body>
+<canvas id="screen" tabindex="-1"></canvas>
+<script>
+/* 記錄所有 AudioContext，方便從外部在切回視窗時恢復聲音 */
+(function () {
+  var Orig = window.AudioContext || window.webkitAudioContext;
+  if (!Orig) return;
+  window.__ctxs = [];
+  function Wrapped() { var c = new (Function.prototype.bind.apply(Orig, [null].concat([].slice.call(arguments))))(); window.__ctxs.push(c); return c; }
+  Wrapped.prototype = Orig.prototype;
+  window.AudioContext = Wrapped;
+  window.webkitAudioContext = Wrapped;
+})();
+</script>
+<script src="core/mgba_libretro.js"></script>
+<script src="player.js"></script>
+</body>
+</html>
