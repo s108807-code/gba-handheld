@@ -277,3 +277,7 @@ html:has(body.immersive),body.immersive{overflow:hidden}
   body.immersive .shoulder{border-radius:14px;height:38px}
   body.immersive .bezel{margin-top:10px}
 }
+
+/* 方向鍵：看不見的外圈也能按；按到的方向會亮起來 */
+.dpad .hit{position:absolute;inset:-24px -10px -6px -24px;border-radius:30px}
+.dpad.d-up .up{border-bottom-color:#fff}.dpad.d-down .down{border-top-color:#fff}.dpad.d-left .leftarm{border-right-color:#fff}.dpad.d-right .rightarm{border-left-color:#fff}

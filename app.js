@@ -127,7 +127,7 @@ const DB = (() => {
 })();
 
 /* ---------- 設定與外觀 ---------- */
-const DEFAULTS = { layout: 'classic', shell: 'indigo', shellCustom: '#6a5acd', bg: 'night', scale: 'fill', ffMode: 'toggle', ctlSize: 100, ctlOpacity: 100, haptic: true, startMode: 'ask' };
+const DEFAULTS = { layout: 'classic', shell: 'indigo', shellCustom: '#6a5acd', bg: 'night', scale: 'fill', ffMode: 'toggle', ctlSize: 100, ctlOpacity: 100, haptic: true, dpadMode: '4', startMode: 'ask' };
 const S = Object.assign({}, DEFAULTS, lsGet('gba.settings', {}));
 const saveSettings = () => lsSet('gba.settings', S);
 
@@ -714,17 +714,27 @@ function bindButton(el, name) {
 }
 document.querySelectorAll('[data-btn]').forEach(el => bindButton(el, el.dataset.btn));
 
+// 四方向：只取較明顯的一軸，並帶一點黏性，避免在交界處跳來跳去；八方向：接近 45 度才算斜的
+function dpadDirs(dx, dy, prev) {
+  if (Math.hypot(dx, dy) < 0.16) return [];
+  const ax = Math.abs(dx), ay = Math.abs(dy), H = dx < 0 ? 'LEFT' : 'RIGHT', V = dy < 0 ? 'UP' : 'DOWN';
+  const wasH = prev.length === 1 && (prev[0] === 'LEFT' || prev[0] === 'RIGHT'), wasV = prev.length === 1 && !wasH;
+  if (S.dpadMode === '8' && Math.min(ax, ay) > Math.max(ax, ay) * (prev.length === 2 ? 0.5 : 0.6)) return [H, V];
+  const stick = 1.2;
+  if (wasH) return ay > ax * stick ? [V] : [H];
+  if (wasV) return ax > ay * stick ? [H] : [V];
+  return ax >= ay ? [H] : [V];
+}
 (function bindDpad() {
-  const el = $('#dpad'); let pid = null;
-  const upd = e => {
-    const r = el.getBoundingClientRect();
-    const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
-    const dirs = { LEFT: dx < -0.3, RIGHT: dx > 0.3, UP: dy < -0.3, DOWN: dy > 0.3 };
-    for (const k in dirs) dirs[k] ? touch.add(k) : touch.delete(k);
-    sync();
+  const el = $('#dpad'), ALL = ['UP', 'DOWN', 'LEFT', 'RIGHT']; let pid = null, now = [], rect = null;
+  const apply = d => {
+    if (d.join() === now.join()) return;
+    if (d.length) haptic();
+    now = d; ALL.forEach(k => d.includes(k) ? touch.add(k) : touch.delete(k)); sync();
   };
-  const end = e => { if (pid !== null && e.pointerId !== pid) return; pid = null; ['UP', 'DOWN', 'LEFT', 'RIGHT'].forEach(k => touch.delete(k)); sync(); };
-  el.addEventListener('pointerdown', e => { e.preventDefault(); pid = e.pointerId; try { el.setPointerCapture(e.pointerId); } catch (x) {} haptic(); upd(e); resumeAudio(); });
+  const upd = e => apply(dpadDirs((e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2), (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2), now));
+  const end = e => { if (e.pointerId !== pid) return; pid = null; now = []; ALL.forEach(k => touch.delete(k)); sync(); };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); pid = e.pointerId; rect = el.getBoundingClientRect(); now = []; try { el.setPointerCapture(e.pointerId); } catch (x) {} upd(e); resumeAudio(); });
   el.addEventListener('pointermove', e => { if (e.pointerId === pid) upd(e); });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.addEventListener(t, end));
 })();
@@ -1067,6 +1077,9 @@ function openSettings() {
         }),
         h('p', { class: 'note' }, '像素字（例如中文版 RPG）覺得糊糊的，可以試「整數倍」，畫面周圍會多一圈黑邊。')),
       sec('操作',
+        h('div', { class: 'lbl' }, '方向鍵'),
+        seg([{ v: '4', t: '四方向（寶可夢等 RPG）' }, { v: '8', t: '八方向（動作遊戲）' }], S.dpadMode, v => set('dpadMode', v)),
+        h('p', { class: 'note', style: 'margin-bottom:12px' }, '四方向不會誤觸斜的，走路和選單最準；需要斜走或斜跳的遊戲再改八方向。'),
         h('div', { class: 'lbl' }, '加速方式'),
         seg([{ v: 'toggle', t: '點一下切換 1× / 2×' }, { v: 'hold', t: '按住才加速' }], S.ffMode, v => { set('ffMode', v); if (cur && v === 'hold' && cur.speedIdx === 1) setSpeedIdx(0, true); updateSpeedUI(); }),
         range('ctlSize', 80, 130, '觸控鍵大小'), range('ctlOpacity', 40, 100, '觸控鍵透明度'),
@@ -1115,6 +1128,6 @@ $('#search').addEventListener('input', render);
     document.querySelector('#console').before(bar);
   }
   if (!EMBEDDED && 'serviceWorker' in navigator && document.querySelector('link[rel=manifest]')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.__gba = { setDl: f => { dlCap = f; }, play, addFiles, S, openSettings, openMore, exportBackup, saveAuto, get cur() { return cur; }, carts: () => carts, DB };
+  window.__gba = { dpadDirs, touch, setDl: f => { dlCap = f; }, play, addFiles, S, openSettings, openMore, exportBackup, saveAuto, get cur() { return cur; }, carts: () => carts, DB };
 })();
 })();
